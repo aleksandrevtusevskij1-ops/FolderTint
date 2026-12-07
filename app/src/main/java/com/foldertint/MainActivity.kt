@@ -1,12 +1,9 @@
 package com.foldertint
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -19,14 +16,12 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
-import android.widget.Toast
 
 class MainActivity : Activity() {
 
     private lateinit var enabledSwitch: Switch
     private lateinit var preview: View
     private lateinit var hexField: EditText
-    private lateinit var permissionButton: Button
     private lateinit var seekR: SeekBar
     private lateinit var seekG: SeekBar
     private lateinit var seekB: SeekBar
@@ -46,7 +41,6 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        permissionButton.visibility = if (Settings.System.canWrite(this)) View.GONE else View.VISIBLE
         load()
     }
 
@@ -68,15 +62,6 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(16))
         })
 
-        permissionButton = Button(this).apply {
-            text = "Выдать доступ к системным настройкам"
-            setOnClickListener {
-                startActivity(
-                    Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName"))
-                )
-            }
-        }
-        root.addView(permissionButton)
 
         enabledSwitch = Switch(this).apply {
             text = "Включить"
@@ -219,14 +204,11 @@ class MainActivity : Activity() {
     }
 
     private fun load() {
-        show(TintSettings.read(contentResolver))
+        show(TintSettings.load(this))
     }
 
     private fun save() {
         val v = TintSettings.Values(enabledSwitch.isChecked, currentColor(), seekA.progress)
-        if (!TintSettings.write(contentResolver, v)) {
-            Toast.makeText(this, "Нужен доступ к системным настройкам", Toast.LENGTH_LONG).show()
-            permissionButton.visibility = View.VISIBLE
-        }
+        TintSettings.save(this, v)
     }
 }

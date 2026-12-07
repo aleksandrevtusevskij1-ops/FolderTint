@@ -1,7 +1,7 @@
 package com.foldertint.hook
 
 import android.content.Context
-import android.graphics.Canvas
+import android.net.Uri
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import com.foldertint.TintSettings
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XSharedPreferences
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
@@ -46,15 +47,55 @@ class FolderHook : IXposedHookLoadPackage {
         XposedBridge.log("$TAG hooked $TARGET in ${lpparam.packageName}")
     }
 
+    private var xPrefs: XSharedPreferences? = null
+    private var loggedChannel = false
+
+    private fun readSettings(ctx: Context): TintSettings.Values? {
+        // 1) ask the module app through its content provider
+        try {
+            ctx.contentResolver.query(URI, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    logChannel("provider")
+                    return TintSettings.Values(
+                        enabled = c.getInt(0) == 1,
+                        color = c.getInt(1) and 0xFFFFFF,
+                        alpha = c.getInt(2).coerceIn(0, 100)
+                    )
+                }
+            }
+        } catch (t: Throwable) {
+            if (!loggedChannel) XposedBridge.log("$TAG provider unavailable: $t")
+        }
+        // 2) fallback: shared preferences file of the module
+        try {
+            val xp = xPrefs ?: XSharedPreferences("com.foldertint", TintSettings.PREFS_NAME).also { xPrefs = it }
+            xp.reload()
+            if (xp.file.canRead()) {
+                logChannel("xprefs")
+                return TintSettings.Values(
+                    enabled = xp.getBoolean(TintSettings.KEY_ENABLED, false),
+                    color = xp.getInt(TintSettings.KEY_COLOR, TintSettings.DEFAULT.color) and 0xFFFFFF,
+                    alpha = xp.getInt(TintSettings.KEY_ALPHA, TintSettings.DEFAULT.alpha).coerceIn(0, 100)
+                )
+            }
+        } catch (t: Throwable) {
+            if (!loggedChannel) XposedBridge.log("$TAG xprefs unavailable: $t")
+        }
+        return null
+    }
+
+    private fun logChannel(name: String) {
+        if (!loggedChannel) {
+            loggedChannel = true
+            XposedBridge.log("$TAG settings are read through $name")
+        }
+    }
+
     private fun settings(ctx: Context): TintSettings.Values {
         val now = System.currentTimeMillis()
-        if (now - cachedAt > 700) {
+        if (now - cachedAt > 1000) {
             cachedAt = now
-            try {
-                cached = TintSettings.read(ctx.contentResolver)
-            } catch (t: Throwable) {
-                XposedBridge.log("$TAG cannot read settings: $t")
-            }
+            readSettings(ctx)?.let { cached = it }
         }
         return cached
     }
@@ -113,6 +154,7 @@ class FolderHook : IXposedHookLoadPackage {
 
     companion object {
         private const val TAG = "[FolderTint]"
+        private val URI: Uri = Uri.parse("content://${TintSettings.AUTHORITY}/settings")
         private const val TARGET = "com.android.launcher3.folder.TrFolderPreviewBackground"
     }
 }
